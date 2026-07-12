@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Buscador de Empresas</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f5f7fa; color: #333; }
+    .container { max-width: 1000px; margin: 40px auto; padding: 20px; }
+    h1 { text-align: center; color: #2c3e50; margin-bottom: 30px; }
+    .search-box { display: flex; gap: 10px; margin-bottom: 30px; }
+    .search-box input { flex: 1; padding: 15px; font-size: 16px; border: 2px solid #ddd; border-radius: 8px; }
+    .search-box button { padding: 15px 30px; background: #3498db; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 16px; }
+    .search-box button:hover { background: #2980b9; }
+    .loader { text-align: center; display: none; margin: 20px; }
+    .empresa-card { background: white; border-radius: 12px; padding: 20px; margin-bottom: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+    .empresa-card h2 { color: #2c3e50; margin-bottom: 10px; }
+    .campo { margin: 6px 0; font-size: 14px; }
+    .redes a { margin-right: 10px; color: #3498db; text-decoration: none; }
+    .error { color: #e74c3c; background: #fce4e4; padding: 15px; border-radius: 8px; }
+    .badge { background: #27ae60; color: white; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+    .btn-csv { margin-top: 20px; padding: 12px 24px; background: #27ae60; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 16px; }
+    .btn-csv:hover { background: #219a52; }
+    .extra-emails { font-size: 13px; color: #555; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🔍 Buscador Inteligente de Empresas</h1>
+    <div class="search-box">
+      <input type="text" id="query" placeholder="Ej: importadoras de flores en China" />
+      <button onclick="buscar()">Buscar</button>
+    </div>
+    <div class="loader" id="loader">⏳ Buscando y analizando... (puede tardar 10-15 s)</div>
+    <div id="resultados"></div>
+    <div id="csv-section" style="display: none; text-align: center;">
+      <button class="btn-csv" onclick="descargarCSV()">📥 Descargar CSV</button>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = "https://buscador-backend-am40.onrender.com/buscar";
+    let ultimosResultados = [];
+
+    async function buscar() {
+      const q = document.getElementById('query').value.trim();
+      if (!q) return;
+      const loader = document.getElementById('loader');
+      const resultadosDiv = document.getElementById('resultados');
+      const csvSection = document.getElementById('csv-section');
+      loader.style.display = 'block';
+      resultadosDiv.innerHTML = '';
+      csvSection.style.display = 'none';
+      try {
+        const resp = await fetch(`${API_URL}?query=${encodeURIComponent(q)}`);
+        if (!resp.ok) throw new Error(`Error ${resp.status}: ${resp.statusText}`);
+        const data = await resp.json();
+        if (data.empresas && data.empresas.length) {
+          ultimosResultados = data.empresas;
+          data.empresas.forEach(emp => {
+            const emailsAdic = emp.emails_adicionales || [];
+            const emailsAdicHTML = emailsAdic.length
+              ? `<div class="extra-emails"><b>Otros emails:</b> ${emailsAdic.join(', ')}</div>`
+              : '';
+            const card = document.createElement('div');
+            card.className = 'empresa-card';
+            card.innerHTML = `
+              <h2>${emp.nombre_empresa || 'Sin nombre'}</h2>
+              <div class="campo"><b>Descripción:</b> ${emp.descripcion || '-'}</div>
+              <div class="campo"><b>Productos:</b> ${(emp.productos || []).join(', ') || '-'}</div>
+              <div class="campo"><b>Web:</b> <a href="${emp.pagina_web}" target="_blank">${emp.pagina_web}</a></div>
+              <div class="campo"><b>Contacto:</b> Email: ${emp.contacto?.email || '-'} | Tel: ${emp.contacto?.telefono || '-'} | Dir: ${emp.contacto?.direccion || '-'}</div>
+              ${emailsAdicHTML}
+              <div class="campo"><b>Año fundación:</b> ${emp.anio_fundacion || '-'} | <b>Empleados:</b> ${emp.numero_empleados || '-'}</div>
+              <div class="campo"><b>Certificaciones:</b> ${(emp.certificaciones || []).join(', ') || '-'}</div>
+              <div class="campo redes">
+                <b>Redes:</b>
+                ${emp.redes_sociales?.linkedin ? `<a href="${emp.redes_sociales.linkedin}" target="_blank">LinkedIn</a>` : ''}
+                ${emp.redes_sociales?.facebook ? `<a href="${emp.redes_sociales.facebook}" target="_blank">Facebook</a>` : ''}
+                ${emp.redes_sociales?.instagram ? `<a href="${emp.redes_sociales.instagram}" target="_blank">Instagram</a>` : ''}
+                ${emp.redes_sociales?.twitter ? `<a href="${emp.redes_sociales.twitter}" target="_blank">Twitter</a>` : ''}
+              </div>
+              <div class="campo"><span class="badge">${data.fuente === 'cache' ? '⚡ caché' : '🆕 búsqueda nueva'}</span></div>
+            `;
+            resultadosDiv.appendChild(card);
+          });
+          csvSection.style.display = 'block';
+        } else {
+          resultadosDiv.innerHTML = '<p>No se encontraron empresas.</p>';
+        }
+      } catch (err) {
+        resultadosDiv.innerHTML = `<div class="error">Error: ${err.message}</div>`;
+      } finally {
+        loader.style.display = 'none';
+      }
+    }
+
+    function descargarCSV() {
+      if (!ultimosResultados.length) return;
+      const headers = [
+        "Nombre", "Descripción", "Productos",
+        "Email", "Teléfono", "Dirección",
+        "Emails adicionales",
+        "LinkedIn", "Facebook", "Instagram", "Twitter",
+        "Año Fundación", "Número Empleados", "Certificaciones",
+        "Página Web"
+      ];
+      const rows = ultimosResultados.map(emp => [
+        emp.nombre_empresa || '',
+        emp.descripcion || '',
+        (emp.productos || []).join('; '),
+        emp.contacto?.email || '',
+        emp.contacto?.telefono || '',
+        emp.contacto?.direccion || '',
+        (emp.emails_adicionales || []).join('; '),
+        emp.redes_sociales?.linkedin || '',
+        emp.redes_sociales?.facebook || '',
+        emp.redes_sociales?.instagram || '',
+        emp.redes_sociales?.twitter || '',
+        emp.anio_fundacion || '',
+        emp.numero_empleados || '',
+        (emp.certificaciones || []).join('; '),
+        emp.pagina_web || ''
+      ].map(campo => `"${String(campo).replace(/"/g, '""')}"`));
+      const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+      const BOM = '\uFEFF';
+      const blob = new Blob([BOM + csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `empresas_${new Date().toISOString().slice(0,10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    }
+
+    document.getElementById('query').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') buscar();
+    });
+  </script>
+</body>
+</html>
